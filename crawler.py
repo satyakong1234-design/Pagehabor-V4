@@ -22,12 +22,14 @@ from dataclasses import dataclass
 from html import unescape
 from urllib.parse import urljoin, urlsplit, urlunsplit, parse_qsl, urlencode
 from urllib.robotparser import RobotFileParser
+from email.utils import parsedate_to_datetime
+from datetime import datetime, timezone
 
 import requests
 from bs4 import BeautifulSoup, UnicodeDammit, NavigableString, Tag, Comment
 from PIL import Image
 
-USER_AGENT = "PageHarborArchiver/3.0 (+respect-robots; personal backups)"
+USER_AGENT = "PageHarborArchiver/4.0 (+respect-robots; personal backups)"
 MAX_HTML_BYTES = 3 * 1024 * 1024
 ROBOTS_BYTES = 256 * 1024
 MAX_IMAGE_BYTES = 1024 * 1024
@@ -253,11 +255,32 @@ class PublicFetcher:
                 crawl_delay = rules.crawl_delay(USER_AGENT) or rules.crawl_delay("*")
                 if crawl_delay:
                     self.delay = max(self.delay, float(crawl_delay))
-            self._pace()
-            try:
-                resp = self.session.get(current, timeout=(7, 25), allow_redirects=False, stream=True, headers={"Accept": "image/png,image/jpeg,image/gif,image/webp"} if is_image else None)
-            except requests.RequestException as exc:
-                raise CrawlError(f"The website could not be reached: {exc}") from exc
+            for attempt in range(3):
+                self._pace()
+                try:
+                    resp = self.session.get(current, timeout=(7, 25), allow_redirects=False, stream=True, headers={"Accept": "image/png,image/jpeg,image/gif,image/webp"} if is_image else None)
+                except requests.RequestException as exc:
+                    if attempt < 2 and isinstance(exc, (requests.Timeout, requests.ConnectionError)):
+                        time.sleep(2 ** attempt); continue
+                    raise CrawlError(f"Connection failed ({type(exc).__name__}); verify the URL and server availability.") from exc
+                if resp.headers.get("cf-mitigated", "").lower() == "challenge":
+                    resp.close()
+                    raise PermissionBlocked("Cloudflare verification challenge detected. Automated access stopped.")
+                if resp.status_code in (429, 500, 502, 503, 504):
+                    retry_after = resp.headers.get("Retry-After", "")
+                    code=resp.status_code; resp.close()
+                    try: delay=float(retry_after)
+                    except ValueError:
+                        try: delay=(parsedate_to_datetime(retry_after)-datetime.now(timezone.utc)).total_seconds()
+                        except (ValueError,TypeError,OverflowError): delay=None
+                    if code == 429 and delay is None:
+                        raise PermissionBlocked("HTTP 429: rate limited. No retry delay specified; try again later.")
+                    if delay is not None and delay > 10:
+                        raise CrawlError(f"HTTP {code}: server requests a longer retry delay; try again later.")
+                    if attempt < 2:
+                        time.sleep(max(2 ** attempt, delay or 0)); continue
+                    raise CrawlError(f"HTTP {code}: server unavailable or rate limited after retries.")
+                break
             if resp.is_redirect:
                 location = resp.headers.get("Location", "")
                 resp.close()
@@ -269,8 +292,8 @@ class PublicFetcher:
                 current = nxt
                 continue
             if resp.status_code in (401, 403):
-                resp.close()
-                raise PermissionBlocked("This website denied automated access (401/403).")
+                code = resp.status_code; resp.close()
+                raise PermissionBlocked(f"HTTP {code}: site denied access; automated downloading stopped.")
             if resp.status_code == 404:
                 resp.close()
                 if is_robot:
@@ -296,6 +319,9 @@ class PublicFetcher:
                     raise CrawlError("The page exceeds the allowed download size.")
                 chunks.append(chunk)
             raw = b"".join(chunks)
+            if is_robot and (b"<html" in raw[:4096].lower() or b"<!doctype html" in raw[:4096].lower()):
+                resp.close()
+                raise PermissionBlocked("robots.txt returned an HTML page instead of a policy; access not verified.")
             if is_image:
                 resp.close()
                 return current, raw, content_type.split(";")[0]
@@ -314,10 +340,10 @@ class PublicFetcher:
         try:
             _, raw, code = self._request(robots_url, ROBOTS_BYTES, is_robot=True)
         except PermissionBlocked as exc:
-            raise PermissionBlocked("The site's robots policy cannot be accessed; archiving is blocked.") from exc
+            raise PermissionBlocked(f"robots.txt access denied: {exc} Use Browser Import only for files you are authorized to save.") from exc
         except CrawlError as exc:
             # Fail closed on an unavailable or ambiguous robots policy.
-            raise PermissionBlocked("Could not verify robots.txt; the scanner won't bypass the site's policy.") from exc
+            raise PermissionBlocked(f"Could not verify robots.txt: {exc} Automated access stopped.") from exc
         rp = RobotFileParser()
         rp.set_url(robots_url)
         if code == 404:

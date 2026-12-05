@@ -15,12 +15,15 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from http import HTTPStatus
+from email import policy
+from email.parser import BytesParser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit, unquote
 from uuid import uuid4
 
 from crawler import CrawlError, PermissionBlocked, PublicFetcher, JobCache, ImageBudget, assert_public_url, discover, extract_reader_rich, pagination_info, same_site
-from exporters import export_epub, export_pdf, export_zip, export_txt
+from exporters import export_epub, export_pdf, export_zip, export_txt, export_html, export_docx
+from offline_import import import_saved, MAX_UPLOAD
 
 ROOT = Path(__file__).resolve().parent
 STORAGE = ROOT / "storage"
@@ -34,6 +37,8 @@ MAX_EXPORT_PAGES = 500
 MAX_TOTAL_CHARACTERS = 4_000_000
 STALE_SECONDS = 5 * 60 * 60
 ACCESS_PASSWORD = os.getenv("PAGEHARBOR_PASSWORD", "")
+FORMATS = ("zip", "pdf", "epub", "txt", "html", "docx")
+IMPORT_LOCK = threading.Lock()
 
 
 def update_job(jid, **changes):
@@ -97,7 +102,7 @@ def export_worker(jid, format_name, selected_ids, image_limit, limit):
                 continue
             current = page["url"]
             initial_saved, initial_missing = image_budget.saved, image_budget.missing
-            blocks=[]; texts=[]; part_urls=[]; chapter_warnings=[]; expected=None; last_number=None; chapter_title=page["title"]; part_hashes=set()
+            blocks=[]; texts=[]; part_urls=[]; chapter_warnings=[]; expected=None; last_number=None; chapter_title=page["title"]
             while current:
                 update_job(jid, step=f"Reading selection {idx}/{len(pages)} - subpage {len(part_urls)+1}",
                            progress=min(84,int((idx-1)*84/len(pages))), subpages=total_parts, images=image_budget.saved, missing_images=image_budget.missing, unique_images=len(image_budget.assets), cache_hits=cache.hits)
@@ -121,9 +126,8 @@ def export_worker(jid, format_name, selected_ids, image_limit, limit):
                         chapter_warnings.append("Continuation no longer displays a recognizable page counter.")
                     real_title, content, rich, image_count, warnings = extract_reader_rich(html, page["title"], final, origin, fetcher, image_budget)
                     if len(content.strip()) < 25 and not image_count: raise CrawlError("Page appears empty or needs JavaScript rendering.")
-                    if content in part_hashes: raise CrawlError("Continuation repeats the same extracted text.")
                     if total_chars + len(content) > MAX_TOTAL_CHARACTERS: raise CrawlError("Safe total text limit reached.")
-                    part_hashes.add(content); seen.update((current,final)); total_parts+=1; total_chars+=len(content)
+                    seen.update((current,final)); total_parts+=1; total_chars+=len(content)
                     part_urls.append(final); blocks.extend(rich); texts.append(content)
                     if len(part_urls)==1 and page["kind"] != "chapter": chapter_title=real_title
                     chapter_warnings.extend(warnings)
@@ -155,7 +159,9 @@ def export_worker(jid, format_name, selected_ids, image_limit, limit):
         if format_name=="zip": export_zip(destination,title,chapters,failures,report)
         elif format_name=="pdf": export_pdf(destination,title,chapters)
         elif format_name=="txt": export_txt(destination,title,chapters)
-        else: export_epub(destination,title,chapters)
+        elif format_name=="epub": export_epub(destination,title,chapters)
+        elif format_name=="html": export_html(destination,title,chapters)
+        else: export_docx(destination,title,chapters)
         report["created_file"]=outname
         (directory/"export-report.json").write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding="utf-8")
         update_job(jid,images=image_budget.saved,missing_images=image_budget.missing,unique_images=len(image_budget.assets),cache_hits=cache.hits,state="ready",progress=100,step="Export ready - review report" if not (failures or all_warnings) else "Export ready with warnings - check report",file_name=outname,file_format=format_name,report=True)
@@ -163,6 +169,28 @@ def export_worker(jid, format_name, selected_ids, image_limit, limit):
         update_job(jid, state="error", error=str(exc), step="Export stopped")
     except Exception as exc:
         update_job(jid, state="error", error=f"Export error: {type(exc).__name__}: {exc}", step="Export stopped")
+
+
+def import_worker(jid, files, fmt, title):
+    try:
+        def progress(message,pct,budget,count):
+            update_job(jid,step=message,progress=pct,subpages=count,images=budget.saved,missing_images=budget.missing,unique_images=len(budget.assets))
+        chapters,report=import_saved(files,progress)
+        directory=STORAGE/jid; directory.mkdir(exist_ok=True)
+        name=f"PageHarbor_Imported_{len(chapters)}_Pages.{fmt}"
+        dest=directory/name
+        update_job(jid,step=f"Creating {fmt.upper()} file from saved pages",progress=89)
+        if fmt=="zip": export_zip(dest,title,chapters,report["failures"],report)
+        elif fmt=="pdf": export_pdf(dest,title,chapters)
+        elif fmt=="epub": export_epub(dest,title,chapters)
+        elif fmt=="txt": export_txt(dest,title,chapters)
+        elif fmt=="html": export_html(dest,title,chapters)
+        else: export_docx(dest,title,chapters)
+        report["created_file"]=name
+        (directory/"export-report.json").write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding="utf-8")
+        update_job(jid,state="ready",step="Import ready - review report",progress=100,file_name=name,file_format=fmt,report=True,saved=len(chapters),subpages=len(chapters),failed=len(report["failures"]),warning_count=len(report["warnings"]),images=report["image_occurrences_saved"],missing_images=report["image_occurrences_missing"],unique_images=report["unique_image_assets"])
+    except Exception as exc:
+        update_job(jid,state="error",step="Import stopped",error=str(exc) if isinstance(exc,(CrawlError,ValueError)) else f"Import error: {type(exc).__name__}: {exc}")
 
 
 def cleanup():
@@ -184,7 +212,7 @@ def cleanup():
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "PageHarbor/3.0"
+    server_version = "PageHarbor/4.0"
     def log_message(self, fmt, *args):
         if os.getenv("QUIET") != "1":
             print(f"[{self.log_date_time_string()}] {fmt % args}")
@@ -251,7 +279,7 @@ class Handler(BaseHTTPRequestHandler):
         elif path in ("/main.css", "/main.js"):
             self.static_file(path[1:])
         elif path == "/health":
-            self.json_response({"ok": True, "service": "PageHarbor", "live": True, "version": "3.0"})
+            self.json_response({"ok": True, "service": "PageHarbor", "live": True, "version": "4.0"})
         elif re.fullmatch(r"/api/jobs/[0-9a-f]{32}", path):
             jid = path.rsplit("/", 1)[-1]
             snap = snapshot(jid)
@@ -273,7 +301,7 @@ class Handler(BaseHTTPRequestHandler):
             if not file.exists():
                 self.json_response({"error": "File has expired"}, 404)
                 return
-            mime = {"pdf": "application/pdf", "epub": "application/epub+zip", "zip": "application/zip", "txt":"text/plain; charset=utf-8"}[job["file_format"]]
+            mime = {"pdf": "application/pdf", "epub": "application/epub+zip", "zip": "application/zip", "txt":"text/plain; charset=utf-8", "html":"text/html; charset=utf-8", "docx":"application/vnd.openxmlformats-officedocument.wordprocessingml.document"}[job["file_format"]]
             self.send_response(200)
             self.send_header("Content-Type", mime)
             self.send_header("Content-Disposition", f'attachment; filename="{file.name}"')
@@ -286,11 +314,55 @@ class Handler(BaseHTTPRequestHandler):
         else:
             self.send_error(404)
 
+    def handle_import(self):
+        length=int(self.headers.get("Content-Length") or 0)
+        content_type=self.headers.get("Content-Type", "")
+        if not content_type.lower().startswith("multipart/form-data;") or length<1 or length>MAX_UPLOAD+256*1024:
+            raise ValueError("Choose saved files totaling at most 16 MiB per import.")
+        cleanup()
+        with LOCK:
+            if sum(1 for j in JOBS.values() if j["state"] in ("scanning","exporting")) >= 3:
+                self.json_response({"error":"Server queue is full."},429); return
+        self.connection.settimeout(40)
+        raw=self.rfile.read(length)
+        msg=BytesParser(policy=policy.default).parsebytes(("Content-Type: "+content_type+"\r\nMIME-Version: 1.0\r\n\r\n").encode("ascii")+raw)
+        if not msg.is_multipart(): raise ValueError("Invalid file upload.")
+        fields={}; files=[]
+        for part in msg.iter_parts():
+            field=part.get_param("name",header="content-disposition")
+            data=part.get_payload(decode=True) or b""
+            if field=="files" and part.get_filename():
+                filename=part.get_filename().replace("\\","/").rsplit("/",1)[-1][:240]
+                files.append((filename,data))
+            elif field in ("authorized","format","title") and len(data)<=1024:
+                fields[field]=data.decode("utf-8",errors="replace")
+        if fields.get("authorized")!="true": raise ValueError("Confirm permission to archive the supplied files.")
+        if not files or len(files)>100 or sum(len(data) for _,data in files)>MAX_UPLOAD:
+            raise ValueError("Choose 1 to 100 files, totaling no more than 16 MiB.")
+        fmt=fields.get("format","zip")
+        if fmt not in FORMATS: raise ValueError("Unsupported export format.")
+        title=fields.get("title","").strip()[:180] or "Imported reading copy"
+        jid=uuid4().hex
+        with LOCK:
+            if sum(1 for j in JOBS.values() if j["state"] in ("scanning","exporting"))>=3:
+                self.json_response({"error":"Server queue is full."},429); return
+            JOBS[jid]={"id":jid,"url":"offline:","title":title,"mode":"browser-import","pages":[],"state":"exporting","progress":0,"step":"Reading saved files", "created_at":time.time(),"updated_at":time.time(),"saved":0,"failed":0,"file_format":fmt}
+        EXECUTOR.submit(import_worker,jid,files,fmt,title)
+        self.json_response({"job_id":jid},202)
+
     def do_POST(self):
         if not self.auth_ok():
             return
         path = urlsplit(self.path).path
         try:
+            if path == "/api/import":
+                if not IMPORT_LOCK.acquire(blocking=False):
+                    self.json_response({"error":"Another saved-file upload is in progress."},429); return
+                try:
+                    self.handle_import()
+                finally:
+                    IMPORT_LOCK.release()
+                return
             obj = self.json_body()
             if not obj.get("authorized"):
                 self.json_response({"error": "Confirm you own or are permitted to archive this content."}, 400)
@@ -316,8 +388,8 @@ class Handler(BaseHTTPRequestHandler):
                 image_limit = min(4000, max(1, int(obj.get("image_limit", 1500))))
                 export_limit = min(MAX_EXPORT_PAGES, max(1, int(obj.get("export_page_limit", MAX_EXPORT_PAGES))))
                 ids = obj.get("ids", [])
-                if fmt not in ("zip", "pdf", "epub", "txt"):
-                    raise ValueError("Select ZIP, PDF, EPUB or TXT.")
+                if fmt not in FORMATS:
+                    raise ValueError("Select a supported format.")
                 if not isinstance(ids, list) or not ids or len(ids) > MAX_EXPORT_PAGES or any(type(i) is not int for i in ids):
                     raise ValueError("Select 1 to 500 pages to export.")
                 with LOCK:

@@ -6,7 +6,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libffi8 shared-mime-info && rm -rf /var/lib/apt/lists/*
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
-COPY app.py crawler.py exporters.py ./
+COPY app.py crawler.py exporters.py offline_import.py ./
 COPY static ./static
 RUN mkdir -p /app/storage && useradd -m appuser && chown -R appuser:appuser /app
 USER appuser

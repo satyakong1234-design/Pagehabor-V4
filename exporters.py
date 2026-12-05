@@ -195,3 +195,42 @@ def export_epub(target: Path, title: str, chapters: list[dict]):
 <title>{esc(item["title"])}</title><link rel="stylesheet" type="text/css" href="../style.css"/></head>
 <body><section><h2>{esc(item["title"])}</h2>{content}</section></body></html>'''
             z.writestr(f"OEBPS/chapters/ch{item['n']:03d}.xhtml", xhtml, compress_type=ZIP_DEFLATED)
+
+
+def export_html(target, title, chapters):
+    """Self-contained reader HTML, with only local embedded images."""
+    image_bytes=sum(len(part['data'])*4//3+100 for item in chapters for block in item.get('blocks',[]) for part in block if isinstance(part,dict))
+    if image_bytes>40*1024*1024:
+        raise RuntimeError('Embedded images would make one HTML file too large. Choose offline ZIP instead.')
+    target.write_text(book_html(title,chapters),encoding='utf-8')
+
+
+def export_docx(target, title, chapters):
+    """Editable text and inline raster images; no OCR or text rewriting."""
+    from docx import Document
+    from docx.shared import Inches, Pt
+    from docx.oxml.ns import qn
+    from PIL import Image
+    placements=sum(1 for item in chapters for block in item.get('blocks',[]) for part in block if isinstance(part,dict))
+    if placements>12000:
+        raise RuntimeError('Too many inline image placements for safe Word export on small servers. Choose offline ZIP instead.')
+    doc=Document()
+    normal=doc.styles['Normal']; normal.font.name='Arial'; normal.font.size=Pt(11)
+    normal.element.get_or_add_rPr().rFonts.set(qn('w:eastAsia'),'Noto Sans CJK SC')
+    normal.paragraph_format.space_after=Pt(6)
+    doc.add_heading(xml_safe(title),0)
+    for item in chapters:
+        doc.add_heading(xml_safe(item['title']),1)
+        for block in item.get('blocks') or [[x] for x in content_paragraphs(item['text'])]:
+            para=doc.add_paragraph()
+            for part in block:
+                if isinstance(part,str): para.add_run(xml_safe(part)); continue
+                raw=part['data']
+                with Image.open(io.BytesIO(raw)) as im: w,h=im.size
+                if w<=100 and h<=100:
+                    para.add_run().add_picture(io.BytesIO(raw),height=Pt(11))
+                else:
+                    width=min(5.5,w/96,4*w/h)
+                    para.add_run().add_picture(io.BytesIO(raw),width=Inches(max(.1,width)))
+        if item.get('warnings'): doc.add_paragraph(xml_safe('Archive notes: '+'; '.join(item['warnings'])))
+    doc.save(target)
