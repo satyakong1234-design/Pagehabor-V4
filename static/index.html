@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#f7f9f8"><meta name="description" content="Scan permitted website pages, review links and export a personal offline ZIP, PDF or EPUB.">
-<title>PageHarbor - Website to Book</title>
+<title>PageHarbor V4 - Website to Book</title>
 <link rel="stylesheet" href="/main.css">
 </head>
 <body>
@@ -13,18 +13,38 @@
       <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M12 3.5v11m-4.2-4.2L12 14.5l4.2-4.2M4.5 16v2.5a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2V16" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
       <span>PageHarbor<span class="brand-dot">.</span></span>
     </a>
-    <div class="header-actions"><span class="header-pill"><span class="live-dot"></span> V3.0 · Self-hosted</span><a class="header-link" href="#how-it-works">How it works</a></div>
+    <div class="header-actions"><span class="header-pill"><span class="live-dot"></span> V4.0 · Self-hosted</span><a class="header-link" href="#how-it-works">How it works</a></div>
   </div>
 </header>
 <main class="wrapper">
   <div class="hero"><div class="eyebrow"><span class="eyebrow-line"></span> ARCHIVE · ORGANIZE · READ</div>
     <h1>Save an entire <span class="accent">chapter collection.</span></h1>
-    <p>Paste a link, review the pages found, and build a personal offline reading copy. One place for every page you’re allowed to save.</p>
+    <p>Scan permitted websites or import pages saved in your browser. Build a personal offline reading copy. One place for every page you’re allowed to save.</p>
   </div>
   <div class="stepper" aria-label="Three-step workflow"><div class="step active" id="stepOne"><span class="step-num">1</span> Scan website</div><span class="step-line"></span><div class="step" id="stepTwo"><span class="step-num">2</span> Choose pages</div><span class="step-line"></span><div class="step" id="stepThree"><span class="step-num">3</span> Export book</div></div>
   <div class="layout">
    <div class="primary">
-    <section class="panel scan-panel">
+    <div class="mode-tabs" aria-label="Archive mode">
+      <button type="button" id="cloudMode" class="mode-tab active" aria-pressed="true"><strong>Cloud scan</strong><small>Download permitted URLs</small></button>
+      <button type="button" id="browserMode" class="mode-tab" aria-pressed="false"><strong>Browser import</strong><small>Use saved HTML or Web Archives</small></button>
+    </div>
+    <section class="panel hidden" id="importPanel">
+      <div class="panel-kicker"><span class="number-tag">01</span> BROWSER IMPORT</div>
+      <h2>Import saved pages</h2>
+      <p class="panel-subtitle">Open an authorized page in your normal browser. Save a Web Archive or complete HTML page to Files. Then select your saved files here. No remote resources are fetched in this mode.</p>
+      <details class="import-help"><summary>How to save a page</summary><p>On iPhone Safari, open Share → Options (if available) → Web Archive → Save to Files. On desktop, use your browser's Save Page As feature, preferably Web Archive or Webpage, Complete. For complete HTML with a resource folder, ZIP both together. Browser versions vary: not every page or embedded image is saved.</p></details>
+      <form id="importForm">
+        <label class="field-label" for="importTitle">Reading copy title (optional)</label><input id="importTitle" class="import-input" maxlength="180" placeholder="My reading collection">
+        <label class="field-label" for="importFiles">Saved files</label><input id="importFiles" class="import-input" type="file" multiple accept=".html,.htm,.xhtml,.webarchive,.zip" required>
+        <p class="panel-subtitle">Up to 100 files, 16 MiB total per import. ZIP files are read in natural filename order. Set the order of individual files below; duplicate story text is retained.</p>
+        <div id="importOrder" class="import-order"></div>
+        <div class="setting"><label for="importFormat">Export format</label><select id="importFormat"><option value="zip">Offline ZIP (recommended)</option><option value="html">One HTML file</option><option value="docx">Word (.docx)</option><option value="txt">Plain text (image placeholders)</option><option value="epub">EPUB</option><option value="pdf">PDF</option></select></div>
+        <label class="consent"><input type="checkbox" id="importAuthorized" required><span>I own these files or have permission to archive them. I understand they will be uploaded to my PageHarbor server. I will not upload private or restricted material without authorization.</span></label>
+        <button class="btn btn-primary" id="importBtn" type="submit">Import &amp; export <span class="btn-arrow">→</span></button>
+      </form>
+      <p class="panel-subtitle import-note">Missing characters shown as images are preserved only if the image is present. This does not perform OCR, automatically turn pages, or bypass bot protection. Use a password-protected deployment for personal files.</p>
+    </section>
+    <section class="panel scan-panel" id="cloudPanel">
       <div class="panel-kicker"><span class="number-tag">01</span> START HERE</div>
       <h2>What website should we scan?</h2>
       <p class="panel-subtitle">Enter an index or contents page for a book, blog, or website you have permission to archive.</p>
@@ -54,6 +74,7 @@
         <button class="format" type="button" data-format="zip" role="radio" aria-checked="false"><span class="format-icon zip-icon">ZIP</span><span class="format-copy"><strong>Offline ZIP</strong><small>Individual HTML pages</small></span><span class="format-check">✓</span></button>
         <button class="format" type="button" data-format="txt" role="radio" aria-checked="false"><span class="format-icon zip-icon">TXT</span><span class="format-copy"><strong>Plain text</strong><small>Copy or translate</small></span><span class="format-check">✓</span></button>
       </div>
+        <div class="format-tiles extra-formats" role="radiogroup" aria-label="Additional formats"><button class="format" type="button" data-format="docx" role="radio" aria-checked="false"><span class="format-icon zip-icon">DOCX</span><span class="format-copy"><strong>Word</strong><small>Editable text + images</small></span><span class="format-check">✓</span></button><button class="format" type="button" data-format="html" role="radio" aria-checked="false"><span class="format-icon zip-icon">HTML</span><span class="format-copy"><strong>One HTML</strong><small>Self-contained reader</small></span><span class="format-check">✓</span></button></div>
       <button class="btn btn-primary export-button" id="exportBtn" type="button"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 3v12m-4-4 4 4 4-4M4 17v2.4a1.6 1.6 0 0 0 1.6 1.6h12.8a1.6 1.6 0 0 0 1.6-1.6V17" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg> Create download <span class="btn-arrow">→</span></button>
     </section>
     <section class="panel status-panel hidden" id="statusPanel" aria-live="polite"><div class="status-top"><span class="status-icon" id="statusIcon">↻</span><div><h3 id="statusTitle">Scanning website</h3><p id="statusText">Checking page links...</p></div></div><div class="progress-track"><div id="progressFill" class="progress-fill"></div></div><div class="progress-footer"><span id="progressPercent">0%</span><span id="progressDetail">Please keep the tab open</span></div><div class="error-message hidden" id="errorMessage"></div><a class="btn btn-primary hidden" id="downloadBtn" href="#" download><svg viewBox="0 0 24 24" fill="none"><path d="M12 3v12m-4-4 4 4 4-4M4 17v3h16v-3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg> Download my file <span class="btn-arrow">→</span></a><a class="retry-button hidden" id="reportBtn" href="#" download>Download completeness report (JSON)</a><button type="button" class="retry-button hidden" id="retryBtn">Review settings / retry export using cache</button><button type="button" class="retry-button hidden" id="resetBtn">Start a new scan</button></section>

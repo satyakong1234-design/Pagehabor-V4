@@ -16,3 +16,12 @@
 #reportBtn.hidden{display:none}
 
 .progress-footer{gap:12px;align-items:flex-start}.progress-footer #progressPercent{flex:none}.progress-footer #progressDetail{text-align:right;overflow-wrap:anywhere}.status-panel .retry-button{display:block;text-align:left}
+
+/* V4 - two explicit archive modes, mobile-friendly. */
+.mode-tabs{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:0 0 14px}
+.mode-tab{font:inherit;background:#fff;color:#425b57;border:1px solid #d9e3df;border-radius:12px;padding:13px 10px;text-align:left;cursor:pointer}
+.mode-tab.active{background:#e6f2ee;border:2px solid #397b72;padding:12px 9px;color:#22554e}
+.mode-tab strong,.mode-tab small{display:block}.mode-tab small{font-size:12px;line-height:1.4;margin-top:4px}.mode-tab:disabled{opacity:.6;cursor:default}
+.import-input{display:block;width:100%;border:1px solid #d9e3df;border-radius:10px;padding:12px;background:#fff;color:inherit;font:inherit;margin:6px 0 15px;min-width:0}
+.import-help{background:#edf4f1;border-radius:10px;padding:12px;margin:12px 0 18px;line-height:1.6;font-size:14px}.import-help summary{cursor:pointer;font-weight:650}.import-help p{margin:8px 0 0}
+.import-order{margin:8px 0 16px;max-height:260px;overflow:auto}.import-file-row{display:flex;gap:10px;align-items:center;border-bottom:1px solid #e3eae7;padding:8px 0;font-size:13px}.import-file-row span{flex:1;min-width:0;overflow-wrap:anywhere}.import-file-row button{padding:8px}.import-note{margin-top:14px}.extra-formats{margin-top:10px}

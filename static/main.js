@@ -1,6 +1,6 @@
 'use strict';
 const $ = (id) => document.getElementById(id);
-const state = {jobId:null, pages:[], selected:new Set(), format:'pdf', displayLimit:35, polling:null, lastPhase:null};
+const state = {jobId:null, pages:[], selected:new Set(), format:'pdf', displayLimit:35, polling:null, lastPhase:null, mode:'cloud', importFiles:[]};
 function rememberJob(id){try{if(id)sessionStorage.setItem('pageharbor_job',id);else sessionStorage.removeItem('pageharbor_job')}catch{}}
 function visible(node, show=true){node.classList.toggle('hidden', !show)}
 function errorText(err){return (err && err.message) || String(err)}
@@ -60,11 +60,12 @@ function markError(text){
   setBusy(false);
   visible($('downloadBtn'),false);visible($('reportBtn'),false);visible($('retryBtn'),state.pages.length>0);
 }
-function setBusy(busy){$('scanBtn').disabled=busy;$('exportBtn').disabled=busy || state.selected.size===0;}
+function setBusy(busy){$('scanBtn').disabled=busy;$('importBtn').disabled=busy;$('cloudMode').disabled=busy;$('browserMode').disabled=busy;$('exportBtn').disabled=busy || state.selected.size===0;}
 async function poll(){
   if(!state.jobId)return;
   try{
     const job=await api(`/api/jobs/${state.jobId}`);
+    if(job.mode==='browser-import' && state.mode!=='browser') chooseMode('browser',false);
     if(job.pages && job.pages.length && !state.pages.length){
       state.pages=job.pages;state.selected=new Set(job.selection_ids||job.pages.map(p=>p.id));
       $('authorized').checked=true;$('foundCount').textContent=state.pages.length;
@@ -97,7 +98,7 @@ async function poll(){
       $('statusIcon').textContent='✓';
       $('downloadBtn').href=`/api/jobs/${state.jobId}/download`;
       $('downloadBtn').download=job.file_name;
-      visible($('downloadBtn'),true);visible($('resetBtn'),true);visible($('retryBtn'),true);
+      visible($('downloadBtn'),true);visible($('resetBtn'),true);visible($('retryBtn'),state.mode==='cloud' && state.pages.length>0);
       if(job.failed || job.warning_count){$('errorMessage').textContent=`${job.failed||0} page failures · ${job.missing_images||0} missing image placements · ${job.warning_count||0} warnings. Review the completeness report; missing text is not invented.`;visible($('errorMessage'),true)}
       setBusy(false);phase(2);
       $('statusPanel').scrollIntoView({behavior:'smooth',block:'center'});
@@ -152,7 +153,42 @@ $('resetBtn').addEventListener('click',()=>{
   clearInterval(state.polling);state.polling=null;state.jobId=null;rememberJob(null);
   visible($('resultPanel'),false);visible($('exportPanel'),false);visible($('statusPanel'),false);
   state.pages=[];state.selected.clear();setBusy(false);phase(0);
-  $('scanForm').scrollIntoView({behavior:'smooth',block:'center'});
+  $(state.mode==='browser'?'importForm':'scanForm').scrollIntoView({behavior:'smooth',block:'center'});
 });
 
+function chooseMode(mode, reset=true){
+  state.mode=mode;
+  for(const [id,active] of [['cloudMode',mode==='cloud'],['browserMode',mode==='browser']]){$(id).classList.toggle('active',active);$(id).setAttribute('aria-pressed',String(active));}
+  visible($('cloudPanel'),mode==='cloud');visible($('importPanel'),mode==='browser');
+  if(reset){clearInterval(state.polling);state.polling=null;state.jobId=null;rememberJob(null);state.pages=[];state.selected.clear();for(const id of ['resultPanel','exportPanel','statusPanel'])visible($(id),false);phase(0);setBusy(false)}
+  $('stepOne').lastChild.textContent=mode==='browser'?' Import files':' Scan website';
+}
+$('cloudMode').addEventListener('click',()=>chooseMode('cloud'));
+$('browserMode').addEventListener('click',()=>chooseMode('browser'));
+function drawImportFiles(){
+ const list=$('importOrder');list.replaceChildren();
+ state.importFiles.forEach((f,i)=>{
+   const row=document.createElement('div');row.className='import-file-row';
+   const label=document.createElement('span');label.textContent=`${i+1}. ${f.name}`;row.append(label);
+   for(const [shift,word] of [[-1,'Move up'],[1,'Move down']]){
+      const btn=document.createElement('button');btn.type='button';btn.className='text-button';btn.textContent=shift<0?'↑':'↓';btn.setAttribute('aria-label',word+' '+f.name);btn.disabled=i+shift<0||i+shift>=state.importFiles.length;
+      btn.addEventListener('click',()=>{[state.importFiles[i],state.importFiles[i+shift]]=[state.importFiles[i+shift],state.importFiles[i]];drawImportFiles()});row.append(btn);
+   }
+   list.append(row);
+ });
+}
+$('importFiles').addEventListener('change',()=>{state.importFiles=Array.from($('importFiles').files);drawImportFiles()});
+$('importForm').addEventListener('submit',async e=>{
+ e.preventDefault();
+ if(!$('importAuthorized').checked || !state.importFiles.length){markError('Choose saved files and confirm your permission.');return}
+ if(state.importFiles.length>100 || state.importFiles.reduce((n,f)=>n+f.size,0)>16*1024*1024){markError('Select up to 100 files totaling at most 16 MiB.');return}
+ clearInterval(state.polling);state.polling=null;state.jobId=null;rememberJob(null);state.pages=[];state.selected.clear();
+ for(const id of ['resultPanel','exportPanel','downloadBtn','reportBtn','errorMessage','retryBtn','resetBtn'])visible($(id),false);
+ setBusy(true);phase(2);$('statusIcon').textContent='↻';setStatus('Importing saved pages','Uploading to your PageHarbor server...',1);
+ try{
+  const data=new FormData();data.append('authorized','true');data.append('format',$('importFormat').value);data.append('title',$('importTitle').value);for(const f of state.importFiles)data.append('files',f,f.name);
+  const response=await fetch('/api/import',{method:'POST',body:data});const job=await response.json();if(!response.ok)throw new Error(job.error||`HTTP ${response.status}`);
+  state.jobId=job.job_id;rememberJob(state.jobId);startPolling();$('statusPanel').scrollIntoView({behavior:'smooth',block:'center'});
+ }catch(err){markError(errorText(err))}
+});
 try{const prior=sessionStorage.getItem("pageharbor_job");if(prior && /^[0-9a-f]{32}$/.test(prior)){state.jobId=prior;setBusy(true);startPolling()}}catch{}
