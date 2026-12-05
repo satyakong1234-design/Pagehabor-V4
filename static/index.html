@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f7f9f8"><meta name="description" content="Scan permitted website pages, review links and export a personal offline ZIP, PDF or EPUB.">
+<title>PageHarbor - Website to Book</title>
+<link rel="stylesheet" href="/main.css">
+</head>
+<body>
+<header class="site-header">
+  <div class="header-inner">
+    <a class="brand" href="/" aria-label="PageHarbor home">
+      <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M12 3.5v11m-4.2-4.2L12 14.5l4.2-4.2M4.5 16v2.5a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2V16" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+      <span>PageHarbor<span class="brand-dot">.</span></span>
+    </a>
+    <div class="header-actions"><span class="header-pill"><span class="live-dot"></span> V3.0 · Self-hosted</span><a class="header-link" href="#how-it-works">How it works</a></div>
+  </div>
+</header>
+<main class="wrapper">
+  <div class="hero"><div class="eyebrow"><span class="eyebrow-line"></span> ARCHIVE · ORGANIZE · READ</div>
+    <h1>Save an entire <span class="accent">chapter collection.</span></h1>
+    <p>Paste a link, review the pages found, and build a personal offline reading copy. One place for every page you’re allowed to save.</p>
+  </div>
+  <div class="stepper" aria-label="Three-step workflow"><div class="step active" id="stepOne"><span class="step-num">1</span> Scan website</div><span class="step-line"></span><div class="step" id="stepTwo"><span class="step-num">2</span> Choose pages</div><span class="step-line"></span><div class="step" id="stepThree"><span class="step-num">3</span> Export book</div></div>
+  <div class="layout">
+   <div class="primary">
+    <section class="panel scan-panel">
+      <div class="panel-kicker"><span class="number-tag">01</span> START HERE</div>
+      <h2>What website should we scan?</h2>
+      <p class="panel-subtitle">Enter an index or contents page for a book, blog, or website you have permission to archive.</p>
+      <form id="scanForm">
+        <label class="field-label" for="siteUrl">Website URL</label>
+        <div class="url-field"><svg class="input-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M10 13.5l4-4M8 16H6a4 4 0 0 1 0-8h3M16 8h2a4 4 0 0 1 0 8h-3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><input id="siteUrl" inputmode="url" type="url" required placeholder="https://example.com/chapters" autocomplete="url" /></div>
+        <div class="settings-row"><div class="setting"><label for="pageLimit">Maximum scan links</label><select id="pageLimit"><option value="30">30 pages</option><option value="100">100 pages</option><option value="250" selected>250 pages</option><option value="350">350 pages</option><option value="500">500 pages</option></select></div>
+        <div class="setting"><label for="scanDepth">Link depth</label><select id="scanDepth"><option value="1">1 level</option><option value="2" selected>2 levels</option><option value="3">3 levels</option><option value="4">4 levels</option></select></div></div>
+        <label class="consent"><input id="quickScan" type="checkbox" /><span><strong>Quick scan</strong> - list direct links only, without exploring other pages. Use for an index you have permission to archive.</span></label><label class="consent"><input id="authorized" type="checkbox" required /><span>I own this material or have permission to save it. I understand the downloader respects access restrictions and robots.txt.</span></label>
+        <button class="btn btn-primary" id="scanBtn" type="submit"><svg viewBox="0 0 24 24" fill="none"><circle cx="10.9" cy="10.9" r="6.5" stroke="currentColor" stroke-width="1.8"/><path d="m16 16 4.5 4.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg> Scan website <span class="btn-arrow">→</span></button>
+      </form>
+    </section>
+    <section class="panel result-panel hidden" id="resultPanel">
+      <div class="success-strip" id="scanSuccess"><svg viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="1.8"/><path d="m8 12 2.7 2.7L16 9.6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><span id="scanSummary">Scan complete</span></div>
+      <div class="section-heading"><div><div class="panel-kicker"><span class="number-tag">02</span> REVIEW</div><h2>Choose what to export</h2><p class="panel-subtitle" id="foundDescription">Only same-site pages appear here.</p></div></div>
+      <div class="stats-row"><div><strong id="foundCount">0</strong><span>Pages found</span></div><div class="stat-divider"></div><div><strong id="selectedCount">0</strong><span>Selected</span></div><div class="stat-divider"></div><div><strong id="modeBadge">—</strong><span>Scan type</span></div></div>
+      <div class="list-top"><div class="list-title">Pages to export <span id="selectRatio">0 of 0 selected</span></div>
+      <div class="toggle-buttons"><button type="button" class="text-button" id="selectAll">Select all</button><button type="button" class="text-button quiet" id="deselectAll">Deselect all</button></div></div>
+      <div class="search-wrap"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="10.8" cy="10.8" r="7.1" stroke="currentColor" stroke-width="1.6"/><path d="m16 16 4.2 4.2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg><input type="search" id="pageSearch" placeholder="Search chapters or pages..." /></div>
+      <div class="page-list" id="pageList" aria-label="Scanned pages"></div><button class="load-more hidden" type="button" id="loadMore">Show more pages ↓</button>
+    </section>
+    <section class="panel export-panel hidden" id="exportPanel"><div class="panel-kicker"><span class="number-tag">03</span> DOWNLOAD</div><h2>Choose your format</h2><p class="panel-subtitle">Selected links will follow supported next-page links. A report identifies missing pages and unavailable images.</p>
+      <div class="settings-row"><div class="setting"><label for="exportLimit">Maximum export subpages</label><select id="exportLimit"><option value="100">100 pages</option><option value="250">250 pages</option><option value="500" selected>500 pages</option></select></div><div class="setting"><label for="imageLimit">Distinct image sources</label><select id="imageLimit"><option value="500">500 sources</option><option value="1500" selected>1,500 sources</option><option value="3000">3,000 sources</option><option value="4000">4,000 sources</option></select></div></div><p class="panel-subtitle">Repeated images are reused. Safety caps: 24 MiB of unique images, 30,000 image placements. A retry reuses cached successful requests in the current job.</p>
+      <div class="format-tiles" role="radiogroup" aria-label="Export file type">
+        <button class="format active" type="button" data-format="pdf" role="radio" aria-checked="true"><span class="format-icon pdf-icon">PDF</span><span class="format-copy"><strong>One PDF</strong><small>Fixed-layout book</small></span><span class="format-check">✓</span></button>
+        <button class="format" type="button" data-format="epub" role="radio" aria-checked="false"><span class="format-icon epub-icon">ePub</span><span class="format-copy"><strong>EPUB</strong><small>iPhone Books · resize text</small></span><span class="format-check">✓</span></button>
+        <button class="format" type="button" data-format="zip" role="radio" aria-checked="false"><span class="format-icon zip-icon">ZIP</span><span class="format-copy"><strong>Offline ZIP</strong><small>Individual HTML pages</small></span><span class="format-check">✓</span></button>
+        <button class="format" type="button" data-format="txt" role="radio" aria-checked="false"><span class="format-icon zip-icon">TXT</span><span class="format-copy"><strong>Plain text</strong><small>Copy or translate</small></span><span class="format-check">✓</span></button>
+      </div>
+      <button class="btn btn-primary export-button" id="exportBtn" type="button"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 3v12m-4-4 4 4 4-4M4 17v2.4a1.6 1.6 0 0 0 1.6 1.6h12.8a1.6 1.6 0 0 0 1.6-1.6V17" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg> Create download <span class="btn-arrow">→</span></button>
+    </section>
+    <section class="panel status-panel hidden" id="statusPanel" aria-live="polite"><div class="status-top"><span class="status-icon" id="statusIcon">↻</span><div><h3 id="statusTitle">Scanning website</h3><p id="statusText">Checking page links...</p></div></div><div class="progress-track"><div id="progressFill" class="progress-fill"></div></div><div class="progress-footer"><span id="progressPercent">0%</span><span id="progressDetail">Please keep the tab open</span></div><div class="error-message hidden" id="errorMessage"></div><a class="btn btn-primary hidden" id="downloadBtn" href="#" download><svg viewBox="0 0 24 24" fill="none"><path d="M12 3v12m-4-4 4 4 4-4M4 17v3h16v-3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg> Download my file <span class="btn-arrow">→</span></a><a class="retry-button hidden" id="reportBtn" href="#" download>Download completeness report (JSON)</a><button type="button" class="retry-button hidden" id="retryBtn">Review settings / retry export using cache</button><button type="button" class="retry-button hidden" id="resetBtn">Start a new scan</button></section>
+   </div>
+   <aside class="side">
+     <div class="side-card"><div class="side-small">THE SIMPLE WAY TO SAVE</div><div class="mock-book"><div class="book-spine"></div><div class="book-topline"></div><div class="book-cover-title">YOUR<br>OFFLINE<br>LIBRARY<span>.</span></div><div class="book-rule"></div><div class="book-bottom">ALL IN ONE PLACE</div></div><h3>From scattered links to one book.</h3><p>Choose PDF for printing, EPUB for your Books app, or ZIP for individual offline reading pages.</p></div>
+     <div class="side-note"><span class="note-icon">✳</span><p><strong>Good to know</strong><br>Page counts may include menus or indexes. Review selected entries and the final completeness report. Images may be preserved without searchable text. Login-only pages and sites that disallow crawling are not downloaded.</p></div>
+   </aside>
+  </div>
+  <section class="how-section" id="how-it-works"><div class="eyebrow"><span class="eyebrow-line"></span> HOW IT WORKS</div><h2>Three steps. One download.</h2><div class="how-grid"><div><span class="how-num">01</span><h3>Paste a link</h3><p>Start from a public chapter index or website page.</p></div><div><span class="how-num">02</span><h3>Review the scan</h3><p>Search, select all, or choose only the pages you want.</p></div><div><span class="how-num">03</span><h3>Make your file</h3><p>Build a PDF, EPUB, or ZIP, and check for skipped pages.</p></div></div></section>
+</main><footer><div>PageHarbor <span>·</span> Reader-friendly website archiving</div><div>Respect creators. Save only what you’re permitted to archive.</div></footer>
+<script defer src="/main.js"></script>
+</body></html>
